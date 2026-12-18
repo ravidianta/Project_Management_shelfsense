@@ -1,0 +1,46 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ShelfSense</title><link rel="stylesheet" href="/style.css"></head><body><div id="app"></div><script src="/app.js"></script><script>
+const page = layout('index', 'Dashboard', 'OVERVIEW / DASHBOARD');
+const hr = new Date().getHours(), greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
+page.innerHTML = `<div class="headrow"><div><h2>${greet}, team</h2><p class="muted sm">Here's what is happening across your store today.</p></div><button class="btn" id="new-scan">+ Start new scan</button></div>
+<div class="metrics">${['Products monitored', 'Shelves in stock', 'Needs attention', 'Robot status'].map((t, i) =>
+  `<div class="card metric"><div class="lbl"><i></i>${t}</div><div class="big" id="m${i}">–</div><div class="muted sm" id="s${i}">&nbsp;</div></div>`).join('')}</div>
+<div class="grid2">
+  <section class="card"><div class="cardhead"><h3>Recent shelf alerts</h3><a class="link" href="/alerts.html">View all →</a></div><div id="alerts"></div></section>
+  <section class="card span2"><div class="cardhead"><h3>Robot overview</h3><span class="pill ok" id="r-pill">Online</span></div>
+    <div class="phbox"><div class="blob"></div>SHELF BOT 01</div>
+    <div class="kv">Current location<b id="r-loc">–</b></div><div class="kv">Current task<b id="r-task">–</b></div>
+    <div class="kv">Battery level<b id="r-bat">–</b></div><div class="bar"><i id="r-bar" style="width:0"></i></div>
+    <div class="kv">Last sync<b id="r-sync">–</b></div></section>
+  <section class="card"><div class="cardhead"><h3>Today's scanning progress</h3><span class="link">LIVE UPDATE</span></div>
+    <div style="display:flex;gap:18px;align-items:center"><div class="big" id="p-pct" style="color:var(--btn);margin:0">–</div>
+    <div><b>Store coverage completed</b><div class="muted sm" id="p-sub"></div></div></div>
+    <div class="bar" style="height:10px;margin:14px 0"><i id="p-bar" style="width:0"></i></div>
+    <div class="kv" style="padding:0"><span id="p-last"></span><span id="p-left"></span></div></section>
+</div>
+<section class="card"><div class="cardhead"><h3 id="mx-title">Mixed shelf</h3><a class="link" id="mx-link" href="/shelves.html">Open in shelf monitoring →</a></div><div id="mx" style="margin-top:10px"></div></section>`;
+async function mixed() {
+  await catalog();
+  const all = await api('/shelves'), sh = all.filter(x => x.rows * x.sections > 1).sort((a, b) => b.rows * b.sections - a.rows * a.sections)[0];
+  if (!sh) { $('mx').innerHTML = '<p class="muted sm">No multi-row shelf yet. Add one in Settings.</p>'; return; }
+  const d = await api('/shelves/' + sh.id);
+  $('mx-title').innerHTML = `${esc(d.product)} · ${aisleName(d)} ${pill(d.status)}`; $('mx').innerHTML = shelfView(d);
+}
+async function load() {
+  const d = await api('/dashboard');
+  $('m0').textContent = d.products_monitored; $('s0').textContent = `Across ${d.aisles} store aisles`;
+  $('m1').textContent = d.in_stock_pct + '%'; $('s1').textContent = 'Healthy shelf availability';
+  $('m2').textContent = d.needs_attention; $('s2').textContent = `${d.empty} empty · ${d.low} low stock`;
+  const st = { scanning: 'Active', paused: 'Paused', docked: 'Docked' }[d.robot.status] || d.robot.status;
+  $('m3').textContent = st; $('s3').textContent = d.robot.aisle ? `Scanning aisle ${String(d.robot.aisle).padStart(2, '0')}` : d.robot.task;
+  $('r-pill').textContent = d.robot.status === 'scanning' ? 'Online' : st;
+  $('r-loc').textContent = d.robot.aisle ? 'Aisle ' + String(d.robot.aisle).padStart(2, '0') : 'Dock'; $('r-task').textContent = d.robot.task;
+  $('r-bat').textContent = d.robot.battery + '%'; $('r-bar').style.width = d.robot.battery + '%';
+  $('r-sync').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  $('alerts').innerHTML = d.recent_alerts.map(a => `<div class="arow"><div class="grow"><b>${aisleName(a)}</b><small>${esc(a.product)} · Shelf ${a.shelf_code}</small></div>${pill(a.kind)}<span class="time muted sm">${ago(a.ts)}</span></div>`).join('') || '<p class="muted sm">No alerts yet.</p>';
+  const p = d.scan_progress; $('p-pct').textContent = p.pct + '%'; $('p-bar').style.width = p.pct + '%';
+  $('p-sub').textContent = `${p.aisles_done} of ${p.aisles_total} aisles scanned`;
+  $('p-last').textContent = d.last_scan ? 'Last scan ' + ago(d.last_scan) : 'No scans yet'; $('p-left').textContent = `${p.aisles_total - p.aisles_done} aisles remaining`;
+}
+$('new-scan').onclick = () => openScan(() => { load(); mixed(); });
+load(); mixed(); setInterval(() => { load(); mixed(); }, 10000);
+</script></body></html>

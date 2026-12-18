@@ -1,0 +1,14 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ShelfSense</title><link rel="stylesheet" href="/style.css"></head><body><div id="app"></div><script src="/app.js"></script><script>
+const page = layout('reports', 'Reports', 'WORKSPACE / REPORTS');
+page.innerHTML = `<h2>Reports</h2><p class="muted sm" style="margin-bottom:16px">Understand shelf availability, robot activity and store performance.</p>
+<div class="grid2 even"><section class="card"><h3>Shelf availability trend</h3><p class="muted sm">Availability by day · from scan data</p><div class="chart" id="chart"></div></section>
+<section class="card"><h3>Weekly summary</h3><div id="sum" style="margin:8px 0 14px"></div><a class="chip" href="/api/reports/export" style="text-decoration:none;display:inline-block">Export report ↓</a></section></div>
+<section class="card"><h3>Recent scan activity</h3><div id="recent" style="margin-top:6px"></div></section>`;
+(async () => {
+  const d = await api('/reports'), S = d.summary;
+  $('chart').innerHTML = d.trend.map(t => `<div><i style="height:${Math.max(6, t.availability * 1.4)}px"></i><b>${Math.round(t.availability)}%</b>${new Date(t.date).toLocaleDateString('en-GB', { weekday: 'short' })}</div>`).join('') || '<p class="muted sm">No data yet.</p>';
+  $('sum').innerHTML = [['Total scans', S.total_scans], ['Aisles covered', S.aisles_covered], ['Issues detected', S.issues_detected], ['Issues resolved', S.issues_resolved], ['Average availability', S.avg_availability + '%']].map(([k, v]) => `<div class="kv">${k}<b>${v}</b></div>`).join('');
+  $('recent').innerHTML = d.recent_scans.map(r => { const t = new Date(r.ts);
+    return `<div class="row"><span style="width:150px">${t.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })} · ${t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span><div class="grow"><b>Aisle ${String(r.aisle).padStart(2, '0')} · ${esc(r.product)}</b></div>${pill(r.status)}<span style="width:70px;text-align:right">${r.occupied}/${r.total}</span></div>`; }).join('');
+})();
+</script></body></html>

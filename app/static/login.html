@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in · ShelfSense</title><link rel="stylesheet" href="/style.css"></head><body>
+<div class="login">
+  <section class="hero">
+    <div class="brand" style="padding:0"><div class="logo"></div><div><b>ShelfSense</b><small>RETAIL INTELLIGENCE</small></div></div>
+    <h1>Smarter shelves.<br>Better store operations.</h1>
+    <p>Monitor every aisle, identify shelf issues early, and keep your store running smoothly with AI-powered shelf monitoring.</p>
+    <div class="mock"><i style="height:90%"></i><i style="height:70%"></i><i class="b" style="height:25%"></i><i style="height:85%"></i></div>
+    <div class="tags">AUTONOMOUS SCANNING · AI INSIGHTS · REAL-TIME ALERTS</div>
+    <div class="copy">© 2026 ShelfSense · Smart Retail Monitoring</div>
+  </section>
+  <section class="formside"><form id="f">
+    <h2>Welcome back</h2><p class="muted" style="margin-bottom:18px">Sign in to your store dashboard.</p>
+    <label for="username">Username</label><input id="username" type="text" placeholder="admin" autocomplete="username" required>
+    <label for="password">Password</label><input id="password" type="password" placeholder="Enter your password" autocomplete="current-password" required>
+    <div class="formrow"><label style="margin:0;color:var(--muted)"><input type="checkbox" id="remember" style="width:auto"> Remember me</label><a href="#" class="link" onclick="alert('Only the admin account exists. Change its password in Settings once you are signed in.');return false">Forgot password?</a></div>
+    <button class="btn full" id="go">Sign in</button><div class="err" id="err"></div>
+    <p class="muted xs">Need access? Contact your store administrator.</p>
+  </form></section>
+</div>
+<script src="/app.js"></script><script>
+$('f').onsubmit = async e => {
+  e.preventDefault(); $('err').textContent = '';
+  try {
+    const r = await api('/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: $('username').value, password: $('password').value, remember: $('remember').checked }) });
+    localStorage.setItem('name', r.name); location.href = '/index.html';
+  } catch (err) { $('err').textContent = err.message; }
+};
+</script></body></html>

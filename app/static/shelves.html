@@ -1,0 +1,35 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ShelfSense</title><link rel="stylesheet" href="/style.css"></head><body><div id="app"></div><script src="/app.js"></script><script>
+const page = layout('shelves', 'Shelf monitoring', 'WORKSPACE / SHELF MONITORING');
+page.innerHTML = `<div class="headrow"><div><h2>Shelf monitoring</h2><p class="muted sm">Review products detected by Shelf Bot 01 and inspect shelf availability.</p></div><button class="btn" id="new-scan">+ New scan</button></div>
+<div class="filters" id="filters"><button class="chip on" data-s="">All shelves</button><button class="chip red" data-s="empty">Empty</button><button class="chip amber" data-s="low">Low stock</button><button class="chip" data-s="in_stock">In stock</button>
+  <input id="search" placeholder="Search products"></div>
+<section class="card"><h3>Latest shelf capture</h3><p class="muted sm" style="margin-top:2px">Each board is a shelf row; each block is a planogram slot. Hover a slot for details.</p><div class="cap" id="cap"></div></section>
+<section class="card"><h3>Detected shelf conditions</h3><p class="muted sm" style="margin:2px 0 6px">AI results from the latest scan</p><div id="conds"></div></section>`;
+let status = '', selected = null;
+async function load() {
+  const rows = await api(`/shelves?status=${status}&q=${encodeURIComponent($('search').value)}`);
+  $('conds').innerHTML = rows.map(s => `<div class="row"><div class="grow"><b>${s.category} · Aisle ${String(s.aisle).padStart(2, '0')}</b><small>${esc(s.product)}</small></div>
+    ${pill(s.status, s.status === 'empty' ? 'Empty shelf' : '')}<span style="width:110px;text-align:center">${s.occupied ?? '–'} / ${s.total} facings</span><span class="muted sm" style="width:70px">${s.rows}×${s.sections}</span><a href="#" class="link" data-id="${s.id}">View details →</a></div>`).join('') || '<p class="muted sm">No shelves match.</p>';
+  if (!selected && rows.length) selected = (rows.find(r => r.status !== 'in_stock') || rows[0]).id;
+  if (selected) detail(selected);
+}
+async function detail(id) {
+  selected = id; await catalog();
+  const d = await api('/shelves/' + id), last = d.history[0], has = last && last.has_image;
+  const zs = shelfZones(d), issues = zs.filter(z => z.state !== 'ok');
+  const found = {}; zs.forEach(z => Object.entries(z.found || {}).forEach(([k, v]) => found[k] = (found[k] || 0) + v));
+  $('cap').innerHTML = `<div style="flex:2.2;min-width:340px">${shelfView(d)}
+    ${has ? `<details style="margin-top:12px"><summary class="link" style="cursor:pointer">Show the scanned photo</summary><img class="shot" style="max-height:520px" src="/api/scans/${d.scan_id}/image?t=${Date.now()}" onerror="this.remove()"></details>` : ''}</div>
+    <div class="info"><span class="pill ok">AI detection complete</span><h3 style="margin-top:8px">${aisleName(d)} · Shelf ${d.code}</h3>
+    <p>${esc(d.product)} · ${d.rows} row${d.rows === 1 ? '' : 's'} × ${d.sections} slot${d.sections === 1 ? '' : 's'} · scanned ${d.last_scan ? ago(d.last_scan) : 'never'}</p>
+    <p>Status: ${LABEL[d.status]} · ${d.occupied ?? '–'}/${d.total} facings filled · Confidence: ${d.confidence != null ? (d.confidence * 100).toFixed(1) + '%' : '–'}</p>
+    ${Object.keys(found).length ? `<div class="found">${Object.entries(found).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<span>${icon(k)} ${esc(nice(k))} ×${v}</span>`).join('')}</div>` : ''}
+    <div class="issues"><b>${issues.length ? issues.length + ' slot' + (issues.length === 1 ? ' needs' : 's need') + ' attention' : 'Every slot is OK'}</b>
+    ${issues.slice(0, 12).map(z => `<div>${pill(z.state === 'ok' ? 'in_stock' : z.state, STATE[z.state])} Row ${z.row + 1}, slot ${z.col + 1}: ${esc(nice(z.expected))}${z.state === 'misplaced' ? ' → found ' + esc((z.wrong || []).map(nice).join(', ')) : ` (${z.count}/${z.capacity})`}</div>`).join('')}</div>
+    <a class="link" href="/settings.html#shelf-${d.id}">Edit layout and planogram →</a></div>`;
+}
+$('conds').onclick = e => { const a = e.target.closest('[data-id]'); if (a) { e.preventDefault(); detail(a.dataset.id); window.scrollTo({ top: 0, behavior: 'smooth' }); } };
+$('filters').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; status = b.dataset.s; document.querySelectorAll('#filters .chip').forEach(c => c.classList.toggle('on', c === b)); load(); };
+$('search').oninput = load; $('new-scan').onclick = () => openScan(load);
+load();
+</script></body></html>

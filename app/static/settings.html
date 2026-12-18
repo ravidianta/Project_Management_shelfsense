@@ -1,0 +1,96 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ShelfSense</title><link rel="stylesheet" href="/style.css"></head><body><div id="app"></div><script src="/app.js"></script><script>
+const page = layout('settings', 'Settings', 'PREFERENCES / SETTINGS');
+page.innerHTML = `<h2>Settings</h2><p class="muted sm" style="margin-bottom:16px">Items the AI looks for, shelf layouts and your login.</p>
+<section class="card"><div class="cardhead"><h3>AI model</h3><span id="model"></span></div>
+  <p class="muted sm">YOLOE open-vocabulary detector: it finds the items below by their text description, no training. Lower confidence finds more items but also more mistakes.</p>
+  <div class="fields" style="margin-top:10px;max-width:520px"><label>Minimum confidence<input id="conf" type="number" step="0.01" min="0.02" max="0.9"></label><label>Image size (px)<select id="imgsz"><option>640</option><option>960</option><option>1280</option></select></label></div>
+  <p class="muted sm" id="refs"></p></section>
+<section class="card"><div class="cardhead"><h3>Item catalogue</h3><button class="chip" id="add-item">+ Add item</button></div>
+  <p class="muted sm">Key = name used in planograms and alerts. Description = what the model searches for (simple English works best, e.g. "pringles chips can"). A new description downloads the text encoder once (~570 MB).</p>
+  <table class="tbl" style="margin-top:8px"><thead><tr><th style="width:60px">Icon</th><th>Key</th><th>Description for the model</th><th></th></tr></thead><tbody id="items"></tbody></table>
+  <button class="btn" id="save-ai">Save model settings and catalogue</button><div class="ok-msg" id="ai-msg"></div></section>
+<section class="card"><div class="cardhead"><h3>Shelves and planograms</h3><button class="chip" id="add-shelf">+ Add shelf</button></div>
+  <p class="muted sm">Rows = shelf boards from top to bottom. Slots = sections per row, left to right; pick the item that belongs in each slot. Facings per slot 0 = estimate from the item size. "Stock check facings" = cells per row for the Stock check method.</p>
+  <div id="shelves"></div></section>
+<section class="card"><div class="cardhead"><h3>Telegram alerts</h3><span id="tg-state"></span></div>
+  <p class="muted sm">Every new alert is sent to this chat. Token from @BotFather, chat ID from https://api.telegram.org/bot&lt;token&gt;/getUpdates.</p>
+  <div class="fields" style="margin-top:10px;max-width:720px"><label>Bot token<input id="tg-token" type="password" placeholder="leave empty to keep the saved token"></label><label>Chat ID<input id="tg-chat"></label></div>
+  <button class="btn" id="save-tg">Save</button> <button class="btn" id="test-tg">Send test message</button><div class="ok-msg" id="tg-msg"></div></section>
+<section class="card"><h3>Account</h3><p class="muted sm">One admin account. Username: <b id="uname"></b></p>
+  <div class="fields" style="margin-top:10px;max-width:520px"><label>Current password<input id="pw0" type="password"></label><label>New password<input id="pw1" type="password"></label></div>
+  <button class="btn" id="save-pw">Change password</button><div class="ok-msg" id="pw-msg"></div></section>`;
+let S = {}, SH = [];
+const keys = () => S.catalog.map(c => c.key);
+function itemsUI() {
+  $('items').innerHTML = S.catalog.map((c, i) => `<tr><td><input data-i="${i}" data-f="icon" value="${esc(c.icon)}"></td><td><input data-i="${i}" data-f="key" value="${esc(c.key)}"></td><td><input data-i="${i}" data-f="prompt" value="${esc(c.prompt)}"></td><td><button class="chip red" data-del="${i}">Remove</button></td></tr>`).join('');
+}
+$('items').oninput = e => { const t = e.target; if (t.dataset.f) S.catalog[t.dataset.i][t.dataset.f] = t.value; };
+$('items').onclick = e => { const b = e.target.closest('[data-del]'); if (b) { S.catalog.splice(b.dataset.del, 1); itemsUI(); } };
+$('add-item').onclick = () => { S.catalog.push({ key: '', prompt: '', icon: '📦' }); itemsUI(); };
+$('save-ai').onclick = async () => {
+  $('ai-msg').textContent = 'Saving...';
+  try { S = await api('/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ catalog: S.catalog, conf: $('conf').value, imgsz: $('imgsz').value }) });
+    CATALOG = null; itemsUI(); shelvesUI(); $('ai-msg').textContent = 'Saved.'; } catch (e) { $('ai-msg').textContent = 'Error: ' + e.message; }
+};
+function planUI(sh) {
+  const opts = v => `<option value="">any item</option>` + keys().map(k => `<option${k === v ? ' selected' : ''}>${k}</option>`).join('');
+  let h = `<div class="plan" style="grid-template-columns:repeat(${sh.sections},1fr)">`;
+  for (let r = 0; r < sh.rows; r++) for (let c = 0; c < sh.sections; c++) h += `<select data-r="${r}" data-c="${c}">${opts((sh.planogram[r] || [])[c] || '')}</select>`;
+  return h + '</div>';
+}
+function shelvesUI() {
+  $('shelves').innerHTML = SH.map(sh => `<details class="card" id="shelf-${sh.id}" style="margin:10px 0 0;padding:12px 16px"${location.hash === '#shelf-' + sh.id ? ' open' : ''}><summary style="cursor:pointer"><b>${esc(sh.product)}</b> <span class="muted sm">· Aisle ${String(sh.aisle).padStart(2, '0')} · ${esc(sh.category)} · ${sh.code} · ${sh.rows}×${sh.sections}</span></summary>
+    <div class="fields" style="margin-top:10px" data-id="${sh.id}">
+      <label>Product / name<input data-k="product" value="${esc(sh.product)}"></label><label>Category<input data-k="category" value="${esc(sh.category)}"></label>
+      <label>Code<input data-k="code" value="${esc(sh.code)}"></label><label>Aisle<input data-k="aisle" type="number" min="1" value="${sh.aisle}"></label>
+      <label>Rows<input data-k="rows" type="number" min="1" max="12" value="${sh.rows}"></label><label>Slots per row<input data-k="sections" type="number" min="1" max="12" value="${sh.sections}"></label>
+      <label>Facings per slot<input data-k="facings_per_slot" type="number" min="0" max="20" value="${sh.facings_per_slot}"></label><label>Stock check facings<input data-k="facings" type="number" min="1" max="48" value="${sh.facings}"></label></div>
+    <div class="muted sm">Planogram (row 1 = top board)</div><div data-plan="${sh.id}">${planUI(sh)}</div>
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn" data-save="${sh.id}">Save shelf</button><button class="chip red" data-rm="${sh.id}">Delete shelf</button></div><div class="ok-msg" id="msg-${sh.id}"></div></details>`).join('');
+}
+$('shelves').oninput = e => {   // live-resize the planogram grid when rows/slots change
+  const f = e.target.closest('[data-id]'); if (!f || !['rows', 'sections'].includes(e.target.dataset.k)) return;
+  const sh = SH.find(x => x.id == f.dataset.id); sh[e.target.dataset.k] = Math.max(1, Math.min(12, +e.target.value || 1));
+  sh.planogram = readPlan(sh.id); f.nextElementSibling.nextElementSibling.innerHTML = planUI(sh);
+};
+const readPlan = id => { const p = []; document.querySelectorAll(`[data-plan="${id}"] select`).forEach(s => { (p[s.dataset.r] = p[s.dataset.r] || [])[s.dataset.c] = s.value; }); return p; };
+$('shelves').onclick = async e => {
+  const sv = e.target.closest('[data-save]'), rm = e.target.closest('[data-rm]');
+  if (sv) {
+    const id = sv.dataset.save, body = { planogram: readPlan(id) };
+    document.querySelectorAll(`[data-id="${id}"] [data-k]`).forEach(i => body[i.dataset.k] = i.value);
+    const sh = SH.find(x => x.id == id); body.planogram = Array.from({ length: +body.rows }, (_, r) => Array.from({ length: +body.sections }, (_, c) => (body.planogram[r] || [])[c] || ''));
+    try { Object.assign(sh, await api('/shelves/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })); $('msg-' + id).textContent = 'Saved. Run a new scan to see the new layout.'; }
+    catch (err) { $('msg-' + id).textContent = 'Error: ' + err.message; }
+  }
+  if (rm && confirm('Delete this shelf and all its scans and alerts?')) { await api('/shelves/' + rm.dataset.rm, { method: 'DELETE' }); load(); }
+};
+$('add-shelf').onclick = async () => { const sh = await api('/shelves', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ product: 'New shelf', rows: 3, sections: 3 }) }); location.hash = 'shelf-' + sh.id; load(); };
+$('save-pw').onclick = async () => {
+  try { await api('/settings/password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ current: $('pw0').value, new: $('pw1').value }) }); $('pw-msg').textContent = 'Password changed.'; $('pw0').value = $('pw1').value = ''; }
+  catch (e) { $('pw-msg').textContent = 'Error: ' + e.message; }
+};
+function tgUI() {
+  const t = S.telegram || {};
+  $('tg-chat').value = t.chat_id || '';
+  $('tg-state').innerHTML = t.token_set && t.chat_id ? pill('in_stock', 'On · ' + esc(t.token_hint)) : pill('low', 'Off');
+}
+$('save-tg').onclick = async () => {
+  $('tg-msg').textContent = 'Saving...';
+  try { S = await api('/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ telegram_token: $('tg-token').value, telegram_chat_id: $('tg-chat').value }) });
+    $('tg-token').value = ''; tgUI(); $('tg-msg').textContent = 'Saved. Press "Send test message" to check it.'; } catch (e) { $('tg-msg').textContent = 'Error: ' + e.message; }
+};
+$('test-tg').onclick = async () => {
+  $('tg-msg').textContent = 'Sending...';
+  try { await api('/settings/telegram-test', { method: 'POST' }); $('tg-msg').textContent = 'Sent. Check Telegram.'; } catch (e) { $('tg-msg').textContent = 'Error: ' + e.message; }
+};
+async function load() {
+  S = await api('/settings'); SH = await api('/shelves');
+  $('conf').value = S.conf; $('imgsz').value = S.imgsz; $('uname').textContent = S.username;
+  $('model').innerHTML = S.model.ok ? pill('in_stock', 'Ready · ' + esc(S.model.model)) : pill('empty', 'Not available');
+  $('refs').textContent = (S.model.ok ? '' : 'Problem: ' + S.model.reason + '. ') + 'Reference photos (refs/ folder): ' + (S.references.join(', ') || 'none');
+  itemsUI(); shelvesUI(); tgUI();
+  if (location.hash) { const el = document.querySelector(location.hash); if (el) el.scrollIntoView(); }
+}
+load();
+</script></body></html>

@@ -1,0 +1,10 @@
+ultralytics>=8.3.150   # YOLOE open-vocabulary model (AI shelf scan); also installs torch
+fastapi
+uvicorn[standard]
+sqlalchemy>=2.0
+opencv-python
+numpy
+python-multipart
+requests
+httpx
+psycopg2-binary  # only needed if DATABASE_URL points to PostgreSQL

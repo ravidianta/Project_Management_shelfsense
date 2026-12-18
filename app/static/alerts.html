@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ShelfSense</title><link rel="stylesheet" href="/style.css"></head><body><div id="app"></div><script src="/app.js"></script><script>
+const page = layout('alerts', 'Alerts', 'WORKSPACE / ALERTS');
+page.innerHTML = `<h2>Alerts</h2><p class="muted sm">Monitor shelf issues detected by AI and track staff follow-up.</p>
+<div class="stat"><div class="card"><span class="muted sm">Critical</span><div class="n red" id="c0">–</div><span class="muted sm">Needs immediate action</span></div>
+<div class="card"><span class="muted sm">High priority</span><div class="n amber" id="c1">–</div><span class="muted sm">Restock recommended</span></div>
+<div class="card"><span class="muted sm">Other alerts</span><div class="n teal" id="c2">–</div><span class="muted sm">Review required</span></div></div>
+<div class="filters" id="filters" style="margin-top:0"><button class="chip" data-s="all">All alerts</button><button class="chip amber on" data-s="unresolved">Unresolved</button><button class="chip" data-s="resolved">Resolved</button></div>
+<section class="card"><h3>All notifications</h3><p class="muted sm" style="margin:2px 0 6px">Prioritise shelf issues and assign follow-up actions.</p><div id="list"></div></section>`;
+let state = 'unresolved', rows = [];
+const MSG = { empty: 'Empty shelf detected', low: 'Below minimum shelf quantity', misplaced: 'Product appears misplaced' };
+async function load() {
+  const d = await api('/alerts?state=' + state); rows = d.alerts;
+  $('c0').textContent = d.counts.critical; $('c1').textContent = d.counts.high; $('c2').textContent = d.counts.other;
+  $('list').innerHTML = rows.map(a => `<div class="row"><div class="grow"><b>${aisleName(a)}</b><small>${esc(a.product)} · Shelf ${a.shelf_code}</small><small>${esc(a.message)}</small></div>
+    ${pill(a.severity)}<span class="time muted sm">${ago(a.ts)}</span>${a.resolved ? '<span class="pill ok">Resolved</span>' : `<button class="chip" data-id="${a.id}">Review</button>`}</div>`).join('') || '<p class="muted sm">Nothing here.</p>';
+}
+$('filters').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; state = b.dataset.s; document.querySelectorAll('#filters .chip').forEach(c => c.classList.toggle('on', c === b)); load(); };
+$('list').onclick = e => {
+  const b = e.target.closest('[data-id]'); if (!b) return; const a = rows.find(r => r.id == b.dataset.id);
+  const m = modal(`<h2>${aisleName(a)}</h2><p class="muted sm">${esc(a.product)} · Shelf ${a.shelf_code}</p><p style="margin:12px 0">${pill(a.severity)} ${esc(a.message)}</p>
+    <p class="muted sm">Detected ${ago(a.ts)}</p>${a.scan_id ? `<img class="shot" src="/api/scans/${a.scan_id}/image" onerror="this.remove()">` : ''}<button class="btn full" id="resolve">Mark as resolved</button>`);
+  m.querySelector('#resolve').onclick = async () => { await api(`/alerts/${a.id}/resolve`, { method: 'POST' }); m.remove(); load(); };
+};
+load(); setInterval(load, 10000);
+</script></body></html>

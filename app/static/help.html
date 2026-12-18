@@ -1,0 +1,22 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ShelfSense</title><link rel="stylesheet" href="/style.css"></head><body><div id="app"></div><script src="/app.js"></script><script>
+const page = layout('help', 'Help centre', 'PREFERENCES / HELP CENTRE');
+page.innerHTML = `<section class="card help"><h2>How ShelfSense works</h2>
+<h3>1. Scan a shelf</h3>
+<p><b>+ Start new scan</b> (Dashboard or Shelf monitoring) uploads a photo. On <b>Robot monitoring</b> the laptop camera acts as the robot camera: Start camera, then Capture and analyse, or tick Auto-scan.</p>
+<h3>2. Pick a scan method</h3>
+<ul><li><b>AI shelf scan</b> (recommended): an open-vocabulary AI model (YOLOE) finds every product on the photo, groups them into the shelf's rows, and checks every slot against the planogram. Works on full, multi-row shelves.</li>
+<li><b>Stock check</b>: fast colour/edge test on a rows × facings grid. Says filled or empty, but not which product.</li>
+<li><b>Recognise items</b>: matches your own reference photos in <code>refs/&lt;item&gt;/</code> (plus colour rules for banana and apple).</li></ul>
+<h3>3. Read the result</h3>
+<p>Each board in the shelf drawing is a shelf row, each block a slot. <span class="pill ok">In stock</span> enough facings, <span class="pill amber">Low</span> under half, <span class="pill red">Empty</span> nothing found, <span class="pill mint">Misplaced</span> a different catalogue item sits in the slot.</p>
+<p>Alerts: empty shelf = critical, low stock = high, misplaced = medium. Stock alerts resolve on their own after a good scan; you can also mark them resolved on the Alerts page.</p>
+<h3>4. Set up a shelf</h3>
+<p>In <a class="link" href="/settings.html">Settings</a>: set rows and slots per row, then pick the item for every slot. Add new item types to the catalogue with a short English description (e.g. "jar of peanut butter").</p>
+<h3>Tips for good photos</h3>
+<ul><li>Shoot straight at the shelf, the whole shelf in frame, left and right edges of the photo = shelf edges (slots are split evenly across the width).</li>
+<li>Good light, no strong glare, items at least ~40 px wide in the photo.</li>
+<li>If items are missed, lower the minimum confidence in Settings (e.g. 0.10). If you get false items, raise it.</li>
+<li>Branded packs (e.g. Pringles): add 2-3 close-up photos to <code>refs/pringles/</code>; reference matches override the AI label.</li></ul>
+<h3>Limits</h3>
+<p>The AI model guesses product type from a text description, so look-alike items (milk carton vs cereal box, coffee bag vs chips bag) can be mixed up. Row detection assumes level boards. Robot status is simulated.</p></section>`;
+</script></body></html>

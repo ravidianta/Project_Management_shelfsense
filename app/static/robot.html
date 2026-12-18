@@ -1,0 +1,67 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ShelfSense</title><link rel="stylesheet" href="/style.css"></head><body><div id="app"></div><script src="/app.js"></script><script>
+const page = layout('robot', 'Robot monitoring', 'WORKSPACE / ROBOT MONITORING');
+page.innerHTML = `<h2>Robot monitoring</h2><p class="muted sm" style="margin-bottom:16px">Track your autonomous shelf-scanning robot in real time. Your laptop camera stands in for the robot camera.</p>
+<div class="grid2 even">
+  <section class="card feed"><div class="feedbox"><video id="cam" autoplay playsinline muted hidden></video>
+    <div id="feed-ph" style="text-align:center"><small>LIVE CAMERA FEED</small><div class="blob" style="margin:8px auto"></div><b id="feed-name">Shelf Bot 01</b><br><small style="color:var(--ok)">PREVIEW OFF</small></div></div>
+    <div class="camctl"><div class="btnrow"><button class="btn" id="c-start">Start camera</button><button class="chip" id="c-stop" disabled>Stop</button><button class="chip" id="c-flip" disabled>Switch front/back</button><button class="btn" id="c-snap" disabled>Capture and analyse</button></div>
+      <div class="fields"><label>Shelf<select id="c-shelf"></select></label><label>Mode<select id="c-mode"><option value="ai">AI shelf scan</option><option value="recognise">Recognise items</option><option value="check">Stock check</option></select></label>
+      <label class="rec">Expected item<input id="c-exp" list="c-items" placeholder="e.g. pringles"></label><datalist id="c-items"></datalist><label class="rec">Zones<input id="c-zones" type="number" min="1" max="24" value="4"></label></div>
+      <label style="display:inline"><input type="checkbox" id="auto" style="width:auto" disabled> Auto-scan every</label> <select id="interval" style="width:auto"><option>5</option><option selected>10</option><option>30</option><option>60</option></select> <span class="sm muted">seconds</span>
+      <p class="sm muted" id="cam-msg" style="margin-top:10px">Camera access needs http://localhost or https.</p><p class="sm" id="cam-out" style="margin-top:6px"></p></div></section>
+  <section class="card"><h3 style="margin-bottom:10px">Robot status</h3><span class="pill ok" id="r-pill">Online and scanning</span>
+    <div style="margin-top:12px"><div class="kv">Robot ID<b id="r-id"></b></div><div class="kv">Current aisle<b id="r-aisle"></b></div><div class="kv">Current task<b id="r-task"></b></div>
+    <div class="kv">Battery<b id="r-bat"></b></div><div class="kv">Network<b id="r-net"></b></div><div class="kv" style="margin-top:8px">Battery level</div><div class="bar"><i id="r-bar"></i></div></div>
+    <div style="display:flex;gap:8px;margin-top:14px"><button class="chip amber" id="b-pause">Pause scan</button><button class="chip" id="b-dock">Return to dock</button></div></section>
+</div>
+<section class="card"><h3>Robot route and aisle coverage</h3><p class="muted sm" style="margin:4px 0 12px">Store floor plan · current robot position highlighted</p><div class="aisles" id="aisles"></div></section>`;
+let robot = {};
+async function load() {
+  robot = await api('/robot');
+  const txt = { scanning: 'Online and scanning', paused: 'Paused', docked: 'Docked' }[robot.status] || robot.status;
+  $('r-pill').textContent = txt; $('r-id').textContent = robot.id; $('r-aisle').textContent = robot.aisle ? 'Aisle ' + String(robot.aisle).padStart(2, '0') : 'Dock';
+  $('r-task').textContent = robot.task; $('r-bat').textContent = robot.battery + '%'; $('r-net').textContent = robot.network; $('r-bar').style.width = robot.battery + '%';
+  $('feed-name').textContent = `${robot.name} · ${robot.aisle ? 'Aisle ' + String(robot.aisle).padStart(2, '0') : 'Dock'}`;
+  $('b-pause').textContent = robot.status === 'paused' ? 'Resume scan' : 'Pause scan';
+  $('aisles').innerHTML = robot.aisles.map(a => `<div class="aisle ${a === robot.aisle ? 'on' : ''}">AISLE ${String(a).padStart(2, '0')}</div>`).join('') + ['RECEIVING', 'STORAGE', 'CHECKOUT'].map(n => `<div class="aisle">${n}</div>`).join('');
+}
+$('b-pause').onclick = async () => { await api('/robot/' + (robot.status === 'paused' ? 'resume' : 'pause'), { method: 'POST' }); load(); };
+$('b-dock').onclick = async () => { await api('/robot/dock', { method: 'POST' }); load(); };
+// ---- laptop camera ----
+let stream = null, facing = 'environment', timer = null, busy = false;
+function camUI(on) { for (const id of ['c-stop', 'c-flip', 'c-snap', 'auto']) $(id).disabled = !on; }
+async function startCam() {
+  stopCam();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('cam-msg').textContent = 'Camera not available. Open this page via http://localhost or https.'; return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 } }, audio: false });
+    $('cam').srcObject = stream; $('cam').hidden = false; $('feed-ph').hidden = true; camUI(true); $('cam-msg').textContent = 'Camera on';
+  } catch (e) { $('cam-msg').textContent = 'Could not open camera: ' + e.name + (e.name === 'NotAllowedError' ? ' (allow camera access in the browser)' : ''); }
+}
+function stopCam() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; $('cam').srcObject = null; $('cam').hidden = true; $('feed-ph').hidden = false; $('auto').checked = false; setAuto(); camUI(false);
+}
+function snap() {
+  if (!stream || !$('cam').videoWidth || busy) return;
+  const v = $('cam'), c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+  c.toBlob(async blob => {
+    busy = true;
+    try { const { text } = await runScan({ mode: $('c-mode').value, shelf: $('c-shelf').value, blob, name: 'camera.jpg', expected: $('c-exp').value.trim(), zones: $('c-zones').value });
+      $('cam-out').textContent = new Date().toLocaleTimeString() + ' · ' + text;
+    } catch (err) { $('cam-out').textContent = 'Error: ' + err.message; } finally { busy = false; }
+  }, 'image/jpeg', 0.9);
+}
+function setAuto() {
+  clearInterval(timer); timer = null;
+  if ($('auto').checked && stream) { snap(); timer = setInterval(snap, Number($('interval').value) * 1000); $('cam-msg').textContent = `Auto-scan on, every ${$('interval').value}s`; }
+  else if (stream) $('cam-msg').textContent = 'Camera on';
+}
+$('c-start').onclick = startCam; $('c-stop').onclick = stopCam; $('c-snap').onclick = snap;
+$('c-flip').onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; startCam(); };
+$('auto').onchange = setAuto; $('interval').onchange = setAuto; $('c-shelf').onchange = () => { localStorage.setItem('shelf', $('c-shelf').value); if (timer) setAuto(); };
+shelfOptions().then(h => $('c-shelf').innerHTML = h);
+const modeUI = () => document.querySelectorAll('.rec').forEach(l => l.hidden = $('c-mode').value !== 'recognise');
+$('c-mode').onchange = modeUI; modeUI(); itemOptions().then(h => $('c-items').innerHTML = h);
+load(); setInterval(load, 5000);
+</script></body></html>
